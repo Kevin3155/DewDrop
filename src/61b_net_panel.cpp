@@ -21,7 +21,11 @@ static bool g_netFrozen;               // the table holds still so it can be rea
 bool NetFrozen() { return g_netFrozen; }
 void NetSetFrozen(bool frozen) { g_netFrozen = frozen; }
 bool    g_netConfirmOpen;              // "end process / stop service?" dialog
+bool    g_netConfirmTree;              // the confirm dialog ends a process tree
 bool    g_netErrorOpen;                // result dialog
+bool    g_netInfoOpen;                 // neutral result dialog (tree ended)
+wchar_t g_netInfoTitle[64];
+wchar_t g_netInfoText[400];
 ProcNetRow g_netConfirmRow;            // row the confirm dialog is about
 wchar_t g_netErrorText[320];           // message shown by the result dialog
 static D2D1_RECT_F g_netDlgPrimary, g_netDlgCancel;
@@ -40,6 +44,21 @@ NetGeom NetGeometry() {
     return g;
 }
 
+NetActionGeom NetActionLayout() {
+    float sc = g_scale;
+    float y = 518 * sc, h = 32 * sc, x = 22 * sc, gap = 6 * sc;
+    auto next = [&](float w) {
+        D2D1_RECT_F r = D2D1::RectF(x, y, x + w * sc, y + h);
+        x += (w + 6) * sc;
+        return r;
+    };
+    NetActionGeom a;
+    a.location = next(114);
+    a.tree     = next(96);
+    (void)gap;
+    return a;
+}
+
 // One formatter for totals and rates: FormatAmount(x, false, ...) prints "3.2 MB",
 // FormatAmount(x, true, ...) prints "3.2 MB/s".
 void FormatAmount(double b, bool perSecond, wchar_t* buf, size_t n) {
@@ -51,18 +70,21 @@ void FormatAmount(double b, bool perSecond, wchar_t* buf, size_t n) {
     else swprintf(buf, n, L"%.2f GB%ls", b / (1024.0 * 1024.0 * 1024.0), suffix);
 }
 
-// 0 = nothing, 1 = X, 10 + row = that row
+// 0 = nothing, 1 = X, 6 = pause, 10 + row = row, 20..21 = footer actions,
+// 300 = primary dialog button, 301 = cancel
 int NetHit(float x, float y) {
     NetGeom g = NetGeometry();
     float sc = g_scale;
-    if (g_netErrorOpen || g_netConfirmOpen) {          // modal dialogs
+    if (g_netErrorOpen || g_netConfirmOpen || g_netInfoOpen) {   // modal dialogs
         if (InRect(g_netDlgPrimary, x, y)) return 300;
         if (g_netConfirmOpen && InRect(g_netDlgCancel, x, y)) return 301;
         return 0;
     }
     if (InRect(g.x, x, y)) return 1;
     if (x >= g.x.left - 40 * sc && x <= g.x.left - 8 * sc && y >= g.x.top && y <= g.x.bottom) return 6;
-    if (g_netFrozen) return 0;                         // the table is a snapshot: no row actions
+    NetActionGeom a = NetActionLayout();
+    if (InRect(a.location, x, y)) return 20;
+    if (InRect(a.tree, x, y)) return 21;
     for (int i = 0; i < (int)g_netRows.size() && i < g.visible; ++i) {
         if (g_netScroll + i >= (int)g_netRows.size()) break;
         float top = g.rowTop + i * g.rowH;
@@ -87,8 +109,12 @@ void RenderNet() {
     if (g_netScroll > maxScroll) g_netScroll = maxScroll;
     if (g_netScroll < 0) g_netScroll = 0;
     bool selExists = false;
-    for (const auto& r : g_netRows) if (r.pid == g_netSelPid) selExists = true;
+    for (const auto& r : g_netRows) {
+        if (r.pid == g_netSelPid) selExists = true;
+    }
     if (!selExists) g_netSelPid = 0;
+    const ProcNetRow* selRow = nullptr;
+    for (const auto& r : g_netRows) if (r.pid == g_netSelPid) { selRow = &r; break; }
 
     Surface& s = g_netSurf;
     if (!s.ensure((int)(g.w + 0.5f), (int)(g.h + 0.5f))) return;
@@ -101,7 +127,8 @@ void RenderNet() {
     unsigned long long hash = 1469598103934665603ull;
     auto mix = [&](unsigned long long v) { hash = (hash ^ v) * 1099511628211ull; };
     mix(g_netRows.size()); mix(g_netHot); mix(g_netSelPid); mix(g_netScroll);
-    mix(g_netConfirmOpen); mix(g_netErrorOpen); mix(g_netFrozen); mix((unsigned long long)s.gen);
+    mix(g_netConfirmOpen); mix(g_netErrorOpen); mix(g_netInfoOpen); mix(g_netConfirmTree);
+    mix(g_netFrozen); mix((unsigned long long)s.gen);
     for (const auto& r : g_netRows) { mix(r.pid); mix((unsigned)(r.down / 1024)); mix((unsigned)(r.up / 1024)); mix(r.conns);
                                       mix((unsigned)(r.cumDown / (64 * 1024))); mix((unsigned)(r.cumUp / (64 * 1024))); }
     static unsigned long long s_hash;
@@ -157,8 +184,8 @@ void RenderNet() {
         FormatAmount(totUp, true, up, 32);
         if (g_netFrozen) {
             swprintf(sub, ARRAYSIZE(sub),
-                     L"FROZEN  \x00B7  %d processes  \x00B7  \x2193 %ls   \x2191 %ls  \x00B7  press \x25B6 to resume",
-                     (int)g_netRows.size(), dn, up);
+                     L"FROZEN  \x00B7  %d processes  \x00B7  %d connections  \x00B7  \x2193 %ls   \x2191 %ls",
+                     (int)g_netRows.size(), totConns, dn, up);
         }
         else if (g_netRows.empty())
             wcscpy_s(sub, L"No process has a TCP connection  \x00B7  twice a second");
@@ -297,8 +324,36 @@ void RenderNet() {
         s.rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(g.w - 12 * sc, thumbY, g.w - 8 * sc, thumbY + thumbH), 2 * sc, 2 * sc), s.br);
     }
 
+    // ---- footer actions ----
+    {
+        NetActionGeom a = NetActionLayout();
+        IDWriteTextFormat* fb = MakeFormat(L"Segoe UI", 12 * sc, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER);
+        auto button = [&](D2D1_RECT_F r, const wchar_t* text, bool enabled, int hitId) {
+            bool hot = enabled && g_netHot == hitId;
+            D2D1_ROUNDED_RECT b = D2D1::RoundedRect(r, 8 * sc, 8 * sc);
+            s.br->SetColor(D2D1::ColorF(1, 1, 1, hot ? 0.14f : 0.06f));
+            s.rt->FillRoundedRectangle(b, s.br);
+            s.br->SetColor(D2D1::ColorF(1, 1, 1, enabled ? 0.16f : 0.06f));
+            s.rt->DrawRoundedRectangle(b, s.br, std::max(1.0f, sc));
+            if (fb) {
+                s.br->SetColor(D2D1::ColorF(1, 1, 1, enabled ? 0.95f : 0.28f));
+                s.rt->DrawText(text, (UINT32)wcslen(text), fb, r, s.br);
+            }
+        };
+        bool hasSel = selRow != nullptr;
+        button(a.location, L"Open location", hasSel, 20);
+        button(a.tree, L"End tree", hasSel, 21);
+        SafeRelease(fb);
+        if (fSub) {
+            static const wchar_t hint[] = L"Double-click a row: end process  \x00B7  Esc: close";
+            s.br->SetColor(D2D1::ColorF(0.52f, 0.60f, 0.72f, 1));
+            s.rt->DrawText(hint, (UINT32)wcslen(hint), fSub,
+                           D2D1::RectF(22 * sc, 560 * sc, g.w - 22 * sc, 588 * sc), s.br);
+        }
+    }
+
     // ---- dialogs drawn over the list: confirm, error, service description ----
-    if (g_netConfirmOpen || g_netErrorOpen) {
+    if (g_netConfirmOpen || g_netErrorOpen || g_netInfoOpen) {
         s.br->SetColor(D2D1::ColorF(0, 0, 0, 0.55f));
         s.rt->FillRoundedRectangle(panel, s.br);
 
@@ -320,8 +375,15 @@ void RenderNet() {
         if (g_netErrorOpen) {
             title = L"Could not complete";
             body = g_netErrorText;
+        } else if (g_netInfoOpen) {
+            title = g_netInfoTitle;
+            body = g_netInfoText;
         } else if (g_netConfirmOpen) {
-            if (g_netConfirmRow.service[0]) {
+            if (g_netConfirmTree) {
+                swprintf(titleBuf, ARRAYSIZE(titleBuf), L"End the process tree?");
+                swprintf(bodyBuf, ARRAYSIZE(bodyBuf), L"%ls  (PID %lu)\nIts child processes will be ended as well.",
+                         g_netConfirmRow.name[0] ? g_netConfirmRow.name : L"this process", g_netConfirmRow.pid);
+            } else if (g_netConfirmRow.service[0]) {
                 swprintf(titleBuf, ARRAYSIZE(titleBuf), L"Stop the service?");
                 swprintf(bodyBuf, ARRAYSIZE(bodyBuf), L"%ls\n%ls", g_netConfirmRow.service, g_netConfirmRow.desc);
             } else {
@@ -372,16 +434,20 @@ void RenderNet() {
             }
         };
 
-        if (g_netErrorOpen) {
+        if (g_netErrorOpen || g_netInfoOpen) {
             dlgButton(g_netDlgPrimary, L"OK", false, false, g_netHot == 300);
         } else if (g_netConfirmOpen) {
-            dlgButton(g_netDlgPrimary, g_netConfirmRow.service[0] ? L"Stop service" : L"End process",
+            dlgButton(g_netDlgPrimary,
+                      g_netConfirmTree ? L"End tree" : (g_netConfirmRow.service[0] ? L"Stop service" : L"End process"),
                       true, false, g_netHot == 300);
         }
 
         if (fSub) {
             wchar_t foot[128];
-            if (g_netConfirmOpen) swprintf(foot, ARRAYSIZE(foot), L"PID %lu  \x00B7  Esc cancels", g_netConfirmRow.pid);
+            if (g_netConfirmOpen)
+                swprintf(foot, ARRAYSIZE(foot), L"PID %lu  \x00B7  Esc cancels", g_netConfirmRow.pid);
+            else if (g_netInfoOpen || g_netErrorOpen)
+                swprintf(foot, ARRAYSIZE(foot), L"Click or press Enter to close");
             else foot[0] = 0;
             if (foot[0]) {
                 s.br->SetColor(D2D1::ColorF(0.55f, 0.62f, 0.74f, 1));

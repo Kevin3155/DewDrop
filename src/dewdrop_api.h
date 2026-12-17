@@ -333,7 +333,11 @@ extern std::vector<ProcNetRow> g_netRows;
 extern ProcNetRow g_netConfirmRow;
 extern wchar_t g_netErrorText[320];
 extern bool g_netConfirmOpen;
+extern bool g_netConfirmTree;         // the confirm dialog ends a process tree
 extern bool g_netErrorOpen;
+extern bool g_netInfoOpen;
+extern wchar_t g_netInfoTitle[64];
+extern wchar_t g_netInfoText[400];
 extern DWORD g_netSelPid, g_netHoverPid;
 extern int   g_netHot;
 extern int   g_netScroll;
@@ -350,9 +354,15 @@ struct NetGeom {
     D2D1_RECT_F x;
 };
 NetGeom NetGeometry();
+struct NetActionGeom {
+    D2D1_RECT_F location, tree;
+};
+NetActionGeom NetActionLayout();
 void RenderNet();
 void BeginRowAction(const ProcNetRow& r);
+void BeginTreeAction(const ProcNetRow& r);
 void DoRowAction(const ProcNetRow& r);
+void OpenProcessLocation(const ProcNetRow& r);
 LRESULT CALLBACK NetProc(HWND h, UINT m, WPARAM w, LPARAM l);
 void ShowNetPanel();
 

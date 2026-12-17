@@ -32,7 +32,7 @@ LRESULT CALLBACK NetProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         // A double click on a row is what the little trash button used to do.
         g_netSkipUp = true;                         // ignore the button-up that follows
         int hit = NetHit((float)(short)LOWORD(l), (float)(short)HIWORD(l));
-        if (hit >= 10 && hit < 100) {
+        if (hit >= 10 && hit < 10 + NetGeometry().visible) {     // rows only, not the footer buttons
             int idx = g_netScroll + hit - 10;
             if (idx >= 0 && idx < (int)g_netRows.size()) BeginRowAction(g_netRows[idx]);
         }
@@ -49,9 +49,14 @@ LRESULT CALLBACK NetProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             RenderNet();
             return 0;
         }
+        if (g_netInfoOpen) {
+            g_netInfoOpen = false;
+            RenderNet();
+            return 0;
+        }
         if (g_netConfirmOpen) {
             if (hit == 300) DoRowAction(g_netConfirmRow);
-            else { g_netConfirmOpen = false; RenderNet(); }     // Cancel or a click beside the box
+            else { g_netConfirmOpen = false; g_netConfirmTree = false; RenderNet(); }
             return 0;
         }
         if (hit == 1) { DestroyWindow(h); return 0; }
@@ -59,6 +64,14 @@ LRESULT CALLBACK NetProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             NetSetFrozen(!NetFrozen());
             if (!NetFrozen()) InterlockedExchange(&g_netKick, 1);   // refresh on resume
             RenderNet();
+            return 0;
+        }
+        if (hit >= 20 && hit <= 21) {
+            const ProcNetRow* sel = nullptr;
+            for (const auto& r : g_netRows) if (r.pid == g_netSelPid) { sel = &r; break; }
+            if (!sel) { /* nothing selected: the button is greyed out */ }
+            else if (hit == 20) OpenProcessLocation(*sel);
+            else if (hit == 21) BeginTreeAction(*sel);
             return 0;
         }
         if (hit >= 10) {
@@ -79,16 +92,18 @@ LRESULT CALLBACK NetProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         switch (w) {
         case VK_ESCAPE:
             if (g_netErrorOpen) { g_netErrorOpen = false; RenderNet(); }
-            else if (g_netConfirmOpen) { g_netConfirmOpen = false; RenderNet(); }
+            else if (g_netInfoOpen) { g_netInfoOpen = false; RenderNet(); }
+            else if (g_netConfirmOpen) { g_netConfirmOpen = false; g_netConfirmTree = false; RenderNet(); }
             else DestroyWindow(h);
             return 0;
         case VK_RETURN: {
             if (g_netErrorOpen) { g_netErrorOpen = false; RenderNet(); return 0; }
+            if (g_netInfoOpen) { g_netInfoOpen = false; RenderNet(); return 0; }
             if (g_netConfirmOpen) { DoRowAction(g_netConfirmRow); return 0; }
             return 0;
         }
         case VK_DELETE: {
-            if (!g_netConfirmOpen && !g_netErrorOpen)
+            if (!g_netConfirmOpen && !g_netErrorOpen && !g_netInfoOpen)
                 for (const auto& r : g_netRows) if (r.pid == g_netSelPid) { BeginRowAction(r); break; }
             return 0;
         }
@@ -136,7 +151,9 @@ void ShowNetPanel() {
     g_netScroll = 0;
     g_netSkipUp = false;
     g_netConfirmOpen = false;
+    g_netConfirmTree = false;
     g_netErrorOpen = false;
+    g_netInfoOpen = false;
     g_netWnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"DewdropNet",
                                L"Network activity", WS_POPUP, x, y, w, hh,
                                g_main, nullptr, g_inst, nullptr);
