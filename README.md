@@ -20,14 +20,12 @@ message boxes, and starts with Windows through a scheduled task.
 
 ## 2. Installation and first start
 
-1. Copy `Dewdrop.exe` to a permanent folder, for example
-   `C:\Program Files\Dewdrop\Dewdrop.exe`.
-2. Run `Dewdrop.exe`. The main window is hidden; look for the cup icon in the system tray.
-3. Right-click the tray icon and select **Enable autostart** if you want Dewdrop to launch
+1. Run `Dewdrop.exe`. The main window is hidden; look for the cup icon in the system tray.
+2. Right-click the tray icon and select **Enable autostart** if you want Dewdrop to launch
    at every logon. Dewdrop creates a scheduled task named `Dewdrop` running with the
    highest privileges. The task is configured not to stop on battery power and has no
    execution time limit.
-4. To remove Dewdrop, turn **Enable autostart** off, right-click the tray icon and choose
+3. To remove Dewdrop, turn **Enable autostart** off, right-click the tray icon and choose
    **Exit**, then delete the executable.
 
 Settings and counters are stored in `HKCU\Software\Dewdrop`. Diagnostic logs are written to
