@@ -28,7 +28,7 @@ wchar_t g_netInfoTitle[64];
 wchar_t g_netInfoText[400];
 ProcNetRow g_netConfirmRow;            // row the confirm dialog is about
 wchar_t g_netErrorText[320];           // message shown by the result dialog
-static D2D1_RECT_F g_netDlgPrimary, g_netDlgCancel;
+static D2D1_RECT_F g_netDlgPrimary, g_netDlgCancel, g_netDlgTree;
 std::vector<ProcNetRow> g_netRows;
 
 
@@ -54,7 +54,6 @@ NetActionGeom NetActionLayout() {
     };
     NetActionGeom a;
     a.location = next(114);
-    a.tree     = next(96);
     (void)gap;
     return a;
 }
@@ -70,13 +69,14 @@ void FormatAmount(double b, bool perSecond, wchar_t* buf, size_t n) {
     else swprintf(buf, n, L"%.2f GB%ls", b / (1024.0 * 1024.0 * 1024.0), suffix);
 }
 
-// 0 = nothing, 1 = X, 6 = pause, 10 + row = row, 20..21 = footer actions,
-// 300 = primary dialog button, 301 = cancel
+// 0 = nothing, 1 = X, 6 = pause, 10 + row = row, 20 = footer action,
+// 300 = primary dialog button, 301 = cancel, 303 = end process tree
 int NetHit(float x, float y) {
     NetGeom g = NetGeometry();
     float sc = g_scale;
     if (g_netErrorOpen || g_netConfirmOpen || g_netInfoOpen) {   // modal dialogs
         if (InRect(g_netDlgPrimary, x, y)) return 300;
+        if (g_netConfirmOpen && InRect(g_netDlgTree, x, y)) return 303;
         if (g_netConfirmOpen && InRect(g_netDlgCancel, x, y)) return 301;
         return 0;
     }
@@ -84,7 +84,6 @@ int NetHit(float x, float y) {
     if (x >= g.x.left - 40 * sc && x <= g.x.left - 8 * sc && y >= g.x.top && y <= g.x.bottom) return 6;
     NetActionGeom a = NetActionLayout();
     if (InRect(a.location, x, y)) return 20;
-    if (InRect(a.tree, x, y)) return 21;
     for (int i = 0; i < (int)g_netRows.size() && i < g.visible; ++i) {
         if (g_netScroll + i >= (int)g_netRows.size()) break;
         float top = g.rowTop + i * g.rowH;
@@ -342,10 +341,9 @@ void RenderNet() {
         };
         bool hasSel = selRow != nullptr;
         button(a.location, L"Open location", hasSel, 20);
-        button(a.tree, L"End tree", hasSel, 21);
         SafeRelease(fb);
         if (fSub) {
-            static const wchar_t hint[] = L"Double-click a row: end process  \x00B7  Esc: close";
+            static const wchar_t hint[] = L"Double-click a row: end process or process tree  \x00B7  Esc: close";
             s.br->SetColor(D2D1::ColorF(0.52f, 0.60f, 0.72f, 1));
             s.rt->DrawText(hint, (UINT32)wcslen(hint), fSub,
                            D2D1::RectF(22 * sc, 560 * sc, g.w - 22 * sc, 588 * sc), s.br);
@@ -409,10 +407,13 @@ void RenderNet() {
                                        card.bottom - (showButtons ? 72 : 44) * sc), s.br);
         }
 
-        // buttons
+        // buttons: primary action on the right, "End process tree" right next to it
         float bh = 36 * sc, bw = 132 * sc, bottom = card.bottom - 20 * sc;
         g_netDlgPrimary = D2D1::RectF(card.right - 26 * sc - bw, bottom - bh, card.right - 26 * sc, bottom);
         g_netDlgCancel  = D2D1::RectF(0, 0, 0, 0);      // no Cancel button: Esc or a click beside the card cancels
+        float tw = 152 * sc;
+        g_netDlgTree = D2D1::RectF(g_netDlgPrimary.left - 10 * sc - tw, bottom - bh,
+                                   g_netDlgPrimary.left - 10 * sc, bottom);
 
         auto dlgButton = [&](D2D1_RECT_F r, const wchar_t* text, bool danger, bool ghost, bool hot) {
             D2D1_ROUNDED_RECT b = D2D1::RoundedRect(r, 9 * sc, 9 * sc);
@@ -437,9 +438,9 @@ void RenderNet() {
         if (g_netErrorOpen || g_netInfoOpen) {
             dlgButton(g_netDlgPrimary, L"OK", false, false, g_netHot == 300);
         } else if (g_netConfirmOpen) {
-            dlgButton(g_netDlgPrimary,
-                      g_netConfirmTree ? L"End tree" : (g_netConfirmRow.service[0] ? L"Stop service" : L"End process"),
+            dlgButton(g_netDlgPrimary, g_netConfirmRow.service[0] ? L"Stop service" : L"End process",
                       true, false, g_netHot == 300);
+            dlgButton(g_netDlgTree, L"End process tree", true, false, g_netHot == 303);
         }
 
         if (fSub) {
@@ -453,7 +454,7 @@ void RenderNet() {
                 s.br->SetColor(D2D1::ColorF(0.55f, 0.62f, 0.74f, 1));
                 s.rt->DrawText(foot, (UINT32)wcslen(foot), fSub,
                                D2D1::RectF(card.left + 26 * sc, card.bottom - 34 * sc,
-                                           card.right - 26 * sc - (showButtons ? 2 * 132 * sc + 12 * sc : 0),
+                                           card.right - 26 * sc - (showButtons ? (132 + 10 + 152) * sc + 12 * sc : 0),
                                            card.bottom - 8 * sc), s.br);
             }
         }

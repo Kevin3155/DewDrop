@@ -55,8 +55,11 @@ LRESULT CALLBACK NetProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         if (g_netConfirmOpen) {
-            if (hit == 300) DoRowAction(g_netConfirmRow);
-            else { g_netConfirmOpen = false; g_netConfirmTree = false; RenderNet(); }
+            if (hit == 300) { DoRowAction(g_netConfirmRow); return 0; }
+            if (hit == 303) { g_netConfirmTree = true; DoRowAction(g_netConfirmRow); return 0; }
+            g_netConfirmOpen = false;
+            g_netConfirmTree = false;
+            RenderNet();
             return 0;
         }
         if (hit == 1) { DestroyWindow(h); return 0; }
@@ -66,12 +69,10 @@ LRESULT CALLBACK NetProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             RenderNet();
             return 0;
         }
-        if (hit >= 20 && hit <= 21) {
+        if (hit == 20) {
             const ProcNetRow* sel = nullptr;
             for (const auto& r : g_netRows) if (r.pid == g_netSelPid) { sel = &r; break; }
-            if (!sel) { /* nothing selected: the button is greyed out */ }
-            else if (hit == 20) OpenProcessLocation(*sel);
-            else if (hit == 21) BeginTreeAction(*sel);
+            if (sel) OpenProcessLocation(*sel);
             return 0;
         }
         if (hit >= 10) {

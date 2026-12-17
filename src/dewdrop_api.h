@@ -355,12 +355,11 @@ struct NetGeom {
 };
 NetGeom NetGeometry();
 struct NetActionGeom {
-    D2D1_RECT_F location, tree;
+    D2D1_RECT_F location;
 };
 NetActionGeom NetActionLayout();
 void RenderNet();
 void BeginRowAction(const ProcNetRow& r);
-void BeginTreeAction(const ProcNetRow& r);
 void DoRowAction(const ProcNetRow& r);
 void OpenProcessLocation(const ProcNetRow& r);
 LRESULT CALLBACK NetProc(HWND h, UINT m, WPARAM w, LPARAM l);

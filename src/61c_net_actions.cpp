@@ -37,14 +37,6 @@ void BeginRowAction(const ProcNetRow& r) {
     RenderNet();
 }
 
-void BeginTreeAction(const ProcNetRow& r) {
-    g_netErrorOpen = g_netInfoOpen = false;
-    g_netConfirmTree = true;
-    g_netConfirmRow = r;
-    g_netConfirmOpen = true;
-    RenderNet();
-}
-
 // Ends a process and every descendant (children, grandchildren, ...).
 static void EndProcessTree(const ProcNetRow& r, int* outDone, int* outTotal) {
     *outDone = 0; *outTotal = 0;
